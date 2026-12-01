@@ -1,4 +1,5 @@
-// Brightness read/write for every online display: native (DisplayServices) first, DDC otherwise.
+// Brightness read/write for every online display: native (DisplayServices) first.
+// Other displays are blacked out via gamma, plus DDC where it works.
 
 import ColorSync
 import CoreGraphics
@@ -13,9 +14,9 @@ private let dsSet = unsafeBitCast(dlsym(ds, "DisplayServicesSetBrightness"), to:
 struct Saved: Codable {
     var uuid: String
     var name: String
-    var kind: String   // "native" | "ddc"
-    var value: Float   // native: 0~1, ddc: raw VCP value
-    var max: Float     // native: 1, ddc: VCP max
+    var kind: String   // "native" | "ddc" | "gamma" (no brightness control, or DDC not read yet)
+    var value: Float   // native: 0~1, ddc: raw VCP value, gamma: unused
+    var max: Float     // native: 1, ddc: VCP max, gamma: unused
 }
 
 enum Displays {
@@ -40,19 +41,23 @@ enum Displays {
         return String(format: "%04X:%04X", CGDisplayVendorNumber(id), CGDisplayModelNumber(id))
     }
 
+    /// Never touches DDC, so it returns immediately. Every display is included.
     static func snapshot() -> [Saved] {
-        let ports = DDC.ports()
-        return online().compactMap { id in
+        online().compactMap { id in
             guard let uuid = uuid(id) else { return nil }
             var b: Float = -1
             if dsGet(id, &b) == 0, b >= 0 {
                 return Saved(uuid: uuid, name: name(id), kind: "native", value: b, max: 1)
             }
-            if let port = DDC.port(for: id, in: ports), let r = DDC.read(port, DDC.luminance) {
-                return Saved(uuid: uuid, name: name(id), kind: "ddc", value: Float(r.current), max: Float(r.max))
-            }
-            return nil
+            return Saved(uuid: uuid, name: name(id), kind: "gamma", value: 0, max: 0)
         }
+    }
+
+    /// Reads brightness over DDC. Can block for seconds; nil if the display doesn't answer.
+    static func probeDDC(_ d: Saved) -> Saved? {
+        guard let id = id(forUUID: d.uuid), let port = DDC.port(for: id, in: DDC.ports()),
+              let r = DDC.read(port, DDC.luminance) else { return nil }
+        return Saved(uuid: d.uuid, name: d.name, kind: "ddc", value: Float(r.current), max: Float(r.max))
     }
 
     /// `fraction` is 0~1 of the display's range.
@@ -61,7 +66,7 @@ enum Displays {
     }
 
     static func set(_ d: Saved, raw: Float) {
-        guard let id = id(forUUID: d.uuid) else { return }
+        guard d.kind != "gamma", let id = id(forUUID: d.uuid) else { return }
         if d.kind == "native" {
             _ = dsSet(id, raw)
         } else if let port = DDC.port(for: id, in: DDC.ports()) {
@@ -70,8 +75,8 @@ enum Displays {
     }
 }
 
-/// Software blackout via the display's gamma table. Used on DDC displays, whose backlight
-/// often stays visibly lit at DDC brightness 0. The system resets gamma when this process exits.
+/// Software blackout via the display's gamma table. Used on every non-native display:
+/// DDC may be unavailable, and the backlight often stays visibly lit at DDC brightness 0. The system resets gamma when this process exits.
 enum Gamma {
     private static var originals: [CGDirectDisplayID: (r: [CGGammaValue], g: [CGGammaValue], b: [CGGammaValue])] = [:]
 

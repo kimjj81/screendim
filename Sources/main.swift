@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-let version = "0.1.0"
+let version = "0.1.1"
 
 func usage() {
     let status: String
@@ -44,7 +44,7 @@ func handleSignals(_ dimmer: Dimmer) -> [DispatchSourceSignal] {
         let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
         src.setEventHandler {
             dimmer.restore()
-            if quit { exit(0) }
+            if quit { Dimmer.flushDDC(); exit(0) }
         }
         src.resume()
         return src
@@ -72,18 +72,23 @@ case "uninstall":
 case "dim":
     let dimmer = Dimmer()
     let signals = handleSignals(dimmer)
-    dimmer.onRestore = { exit(0) }
+    dimmer.onRestore = { Dimmer.flushDDC(); exit(0) }
     guard dimmer.dim() else { fputs("no controllable displays\n", stderr); exit(1) }
     if !dimmer.isDimmed { exit(0) }   // another screendim already holds the screens dark
     withExtendedLifetime(signals) { RunLoop.main.run() }
 
 case "restore":
     if let s = Dimmer.loadState() {
-        if Dimmer.isAlive(s.pid) { kill(s.pid, SIGUSR1) } else { Dimmer.restore(s) }
+        if Dimmer.isAlive(s.pid) { kill(s.pid, SIGUSR1) } else { Dimmer.restore(s); Dimmer.flushDDC() }
     }
 
 case "status":
-    for d in Displays.snapshot() {
+    for saved in Displays.snapshot() {
+        let d = saved.kind == "native" ? saved : Displays.probeDDC(saved) ?? saved
+        if d.kind == "gamma" {
+            print("\(d.name.padding(toLength: 10, withPad: " ", startingAt: 0)) gamma  software blackout (no DDC response)")
+            continue
+        }
         let pct = Int((d.value / max(d.max, 1) * 100).rounded())
         print("\(d.name.padding(toLength: 10, withPad: " ", startingAt: 0)) \(d.kind.padding(toLength: 6, withPad: " ", startingAt: 0)) \(pct)%")
     }

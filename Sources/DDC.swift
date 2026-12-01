@@ -73,12 +73,15 @@ enum DDC {
             }
             usleep(40_000)
             var reply = [UInt8](repeating: 0, count: 12)
+            let started = Date()
             let r = reply.withUnsafeMutableBytes { IOAVServiceReadI2C(port.service, chip, dataAddress,$0.baseAddress!, UInt32($0.count)) }
             if r == kIOReturnSuccess, reply[2] == 0x02, reply[3] == 0x00, reply[4] == vcp {
                 let max = Int(reply[6]) << 8 | Int(reply[7])
                 let cur = Int(reply[8]) << 8 | Int(reply[9])
                 return (cur, max)
             }
+            // Behind some docks and HDMI adapters a read blocks for about 6 seconds, then fails. Don't retry that.
+            if r != kIOReturnSuccess, Date().timeIntervalSince(started) > 1 { return nil }
             usleep(50_000)
         }
         return nil

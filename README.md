@@ -7,7 +7,7 @@ Dim every connected display to 0 with one hotkey. Any key press, click, or scree
 No app window, no Dock icon, no menu bar item: just a CLI and a per-user LaunchAgent.
 
 - Built-in and natively supported displays (e.g. MacBook, Apple displays, some Dell Thunderbolt monitors) use DisplayServices.
-- Other external displays use DDC/CI directly over IOAVService. No m1ddc or other helpers needed.
+- Other external displays are blacked out in software (gamma), and also dimmed over DDC/CI (IOAVService) when they support it. No m1ddc or other helpers needed.
 - Global hotkey via Carbon `RegisterEventHotKey`. No Karabiner and no Accessibility permission.
 
 Requires an Apple Silicon Mac and Xcode Command Line Tools (to build from source).
@@ -77,7 +77,7 @@ brew untap kimjj81/screendim
 ## How it works
 
 - On dim, current brightness is saved to `~/.screendim-state.json` and every display is set to 0.
-- Many monitors stay visibly lit at DDC brightness 0, so DDC displays are also blacked out in software (gamma table). The original colors come back on restore.
+- Displays without native brightness control are blacked out in software (gamma table) right away, so this works even when a dock or HDMI adapter blocks DDC. If the display answers DDC, its backlight is lowered to 0 in the background too. The original colors come back on restore.
 - A key press or mouse click restores it. Mouse movement and modifier keys alone don't count.
 - While the screen is locked, keys are ignored; unlocking (Touch ID or password) restores it.
 - Every 3 seconds the built-in display is pinned at 0 (against auto-brightness) and the gamma blackout is re-applied.
@@ -102,7 +102,7 @@ A source-install copy comes first on `PATH`. See [Switching from a source instal
 Another app already owns that shortcut. Pick a different one with `screendim install --hotkey ...`.
 
 **A display isn't dimmed**
-Run `screendim status`. A display missing from the list doesn't support native brightness or DDC/CI; check that DDC/CI is enabled in the monitor's on-screen menu. Displays on the built-in HDMI port of M1 and base M2 Macs don't support DDC.
+Run `screendim status`. `gamma` means the display doesn't answer DDC (common behind docks and HDMI adapters): its picture goes black but the backlight stays on. Checking such a display takes about 6 seconds in `status`; dimming doesn't wait for it. If it should support DDC, check that DDC/CI is enabled in the monitor's on-screen menu or try a direct USB-C/DisplayPort connection.
 
 **Screens stayed dark**
 Run `screendim restore`.

@@ -14,7 +14,14 @@ final class Dimmer {
     static let statePath = NSHomeDirectory() + "/.screendim-state.json"
     static let restoredPath = NSHomeDirectory() + "/.screendim-restored"
 
+    /// DDC calls can block for seconds, so they run here, in order, off the main thread.
+    private static let ddcQueue = DispatchQueue(label: "screendim.ddc")
+
+    private static let ddcWrites = DispatchGroup()
+
     private var state: State?
+    private var probes: [DispatchWorkItem] = []
+    private var session = 0   // bumped on every dim; drops DDC results from an earlier one
     private var timer: Timer?
     private var unlockObserver: NSObjectProtocol?
     var onRestore: (() -> Void)?
@@ -42,8 +49,19 @@ final class Dimmer {
         return Date().timeIntervalSince(t) < 1.5
     }
 
+    private static func save(_ s: State) {
+        try? JSONEncoder().encode(s).write(to: URL(fileURLWithPath: statePath))
+    }
+
+    /// Wait for queued DDC writes (not reads). Call before exiting so monitors get their brightness back.
+    static func flushDDC() { ddcWrites.wait() }
+
     static func restore(_ s: State) {
-        s.displays.forEach { Displays.set($0, raw: $0.value) }
+        s.displays.filter { $0.kind == "native" }.forEach { Displays.set($0, raw: $0.value) }
+        let ddc = s.displays.filter { $0.kind == "ddc" }
+        if !ddc.isEmpty {
+            ddcQueue.async(group: ddcWrites) { ddc.forEach { Displays.set($0, raw: $0.value) } }
+        }
         try? FileManager.default.removeItem(atPath: statePath)
         FileManager.default.createFile(atPath: restoredPath, contents: nil)
     }
@@ -68,17 +86,39 @@ final class Dimmer {
         let saved = Displays.snapshot()
         guard !saved.isEmpty else { return false }
         let s = State(pid: getpid(), displays: saved)
-        try? JSONEncoder().encode(s).write(to: URL(fileURLWithPath: Dimmer.statePath))
+        Dimmer.save(s)
         state = s
-        saved.forEach { Displays.set($0, fraction: Dimmer.dimLevel) }
-        saved.filter { $0.kind == "ddc" }.forEach(Gamma.blackout)
+        session += 1
+        saved.filter { $0.kind == "native" }.forEach { Displays.set($0, fraction: Dimmer.dimLevel) }
+        saved.filter { $0.kind != "native" }.forEach(Gamma.blackout)
         watch(start: Date())
+        saved.filter { $0.kind == "gamma" }.forEach { dimOverDDC($0, session: session) }
         return true
+    }
+
+    /// Lower the backlight too if the display answers DDC. The saved value is recorded before
+    /// anything is written, and nothing is written if the screens were restored meanwhile.
+    private func dimOverDDC(_ d: Saved, session: Int) {
+        let probe = DispatchWorkItem { [weak self] in
+            guard let probed = Displays.probeDDC(d) else { return }
+            DispatchQueue.main.async {
+                guard let self, self.session == session, var s = self.state,
+                      let i = s.displays.firstIndex(where: { $0.uuid == probed.uuid }) else { return }
+                s.displays[i] = probed
+                self.state = s
+                Dimmer.save(s)
+                Dimmer.ddcQueue.async(group: Dimmer.ddcWrites) { Displays.set(probed, fraction: Dimmer.dimLevel) }
+            }
+        }
+        probes.append(probe)
+        Dimmer.ddcQueue.async(execute: probe)
     }
 
     func restore() {
         guard let s = state else { return }
         state = nil
+        probes.forEach { $0.cancel() }   // skip reads that haven't started
+        probes.removeAll()
         timer?.invalidate()
         timer = nil
         if let o = unlockObserver { DistributedNotificationCenter.default().removeObserver(o) }
@@ -110,7 +150,7 @@ final class Dimmer {
             if Date().timeIntervalSince(lastPin) > 3 {
                 lastPin = Date()
                 s.displays.filter { $0.kind == "native" }.forEach { Displays.set($0, fraction: Dimmer.dimLevel) }
-                s.displays.filter { $0.kind == "ddc" }.forEach(Gamma.blackout)
+                s.displays.filter { $0.kind != "native" }.forEach(Gamma.blackout)
             }
         }
     }
