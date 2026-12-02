@@ -4,6 +4,8 @@
 
 Dim every connected display to 0 with one hotkey. Any key press, click, or screen unlock (Touch ID or password) restores the previous brightness.
 
+It can also turn a display's video output off entirely, as if unplugged, and keep it off.
+
 No app window, no Dock icon, no menu bar item: just a CLI and a per-user LaunchAgent.
 
 - Built-in and natively supported displays (e.g. MacBook, Apple displays, some Dell Thunderbolt monitors) use DisplayServices.
@@ -62,9 +64,35 @@ screendim uninstall                remove the login item (and the ~/.local/bin c
 screendim dim                      dim now; waits until a key, click or unlock restores
 screendim restore                  restore saved brightness
 screendim status                   brightness of each display
+screendim display                  list displays: ID, name, connection, state
+screendim display off ID [--keep]  turn a display's output off
+screendim display on ID|all        turn it back on
 ```
 
 `KEYS` is modifiers (`ctrl`, `opt`, `cmd`, `shift`) joined with `+` and a key: a letter, a digit, `f1`–`f19`, `space`, `escape`, etc. Examples: `cmd+shift+f12`, `ctrl+opt+d`. To change the hotkey, run `screendim install --hotkey ...` again.
+
+## Turning a display's output off
+
+Turn off a connected display's video output, as if it were unplugged, without touching the cable. Example: a monitor connected twice, over Thunderbolt (for its USB hub and charging) and over HDMI (for the picture), mirrored. Turning off the Thunderbolt output frees that output on the Mac, and the HDMI one becomes a normal display.
+
+```
+$ screendim display
+ID    NAME          CONNECTION          STATE
+3     DELL U4025QW  DisplayPort/USB-C   on, main
+1     Built-in      internal            on
+2     16            DisplayPort/USB-C   on
+5     DELL U4025QW  HDMI                mirroring 3
+
+$ screendim display off 3
+Turned off DELL U4025QW (DisplayPort/USB-C). Keep it off? [y/N] (reverting in 15s) y
+Kept off. It stays off after wake, reconnect and login while the screendim agent runs.
+```
+
+- Like a resolution change, it asks to keep the change and turns the display back on after 15 seconds without a `y`. If you lose the picture, just wait. `--keep` skips the question (for scripts).
+- Kept displays are remembered in `~/.screendim-disabled-displays.json`. The agent turns them off again at login and after wake or reconnect, so run `screendim install` once.
+- It never turns off the last display that's on.
+- `screendim display on 3` (or `on all`) turns it back on and forgets it. `screendim uninstall` turns every remembered display back on.
+- The connection type shows "DisplayPort/USB-C" for Thunderbolt too; macOS doesn't tell them apart.
 
 ## Uninstall
 
@@ -110,7 +138,7 @@ Run `screendim restore`.
 ## Notes
 
 - Built from source on your Mac, so no code signing or notarization is needed (the linker ad-hoc signs it, and no quarantine flag is set).
-- Uses the private frameworks DisplayServices and IOAVService. They may change in future macOS releases.
+- Uses the private frameworks DisplayServices and IOAVService, and the private `CGSConfigureDisplayEnabled`. They may change in future macOS releases.
 
 ## License
 

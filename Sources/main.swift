@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 
-let version = "0.1.1"
+let version = "0.2.0"
 
 func usage() {
     let status: String
@@ -22,10 +22,87 @@ func usage() {
       screendim dim                       dim now; waits until a key, click or unlock restores
       screendim restore                   restore saved brightness
       screendim status                    show brightness of each display
+      screendim display                   list displays with their ID, connection and state
+      screendim display off ID [--keep]   turn a display's output off (asks to keep it; reverts in 15s otherwise)
+      screendim display on ID|all         turn a display's output back on
       screendim agent [--hotkey KEYS]     run the hotkey listener in the foreground (used by install)
 
     KEYS: modifiers ctrl, opt, cmd, shift joined with "+" and a key, e.g. ctrl+opt+cmd+b, cmd+shift+f12
     """)
+}
+
+func printDisplays() {
+    let rows = Outputs.info()
+    let w = (rows.map(\.name.count).max() ?? 4) + 2
+    print("ID".padding(toLength: 6, withPad: " ", startingAt: 0) + "NAME".padding(toLength: w, withPad: " ", startingAt: 0)
+          + "CONNECTION".padding(toLength: 20, withPad: " ", startingAt: 0) + "STATE")
+    for r in rows {
+        print(String(r.id).padding(toLength: 6, withPad: " ", startingAt: 0) + r.name.padding(toLength: w, withPad: " ", startingAt: 0)
+              + r.connection.padding(toLength: 20, withPad: " ", startingAt: 0) + r.state)
+    }
+}
+
+/// A display by ID or UUID, among online ones and remembered "off" ones.
+func findDisplay(_ ref: String) -> OutputInfo? {
+    Outputs.info().first { String($0.id) == ref || $0.uuid.caseInsensitiveCompare(ref) == .orderedSame }
+}
+
+/// Reads "y" from the terminal within `seconds`. No terminal or no answer counts as "no".
+func confirm(_ prompt: String, seconds: Int) -> Bool {
+    guard isatty(STDIN_FILENO) != 0 else {
+        print("\(prompt) — no terminal to answer, reverting in \(seconds)s (use --keep to skip this).")
+        sleep(UInt32(seconds))
+        return false
+    }
+    print("\(prompt) [y/N] (reverting in \(seconds)s) ", terminator: "")
+    fflush(stdout)
+    var pfd = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+    guard poll(&pfd, 1, Int32(seconds * 1000)) > 0, let line = readLine() else { print(""); return false }
+    return line.trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("y")
+}
+
+func displayCommand(_ args: [String]) {
+    switch args.first {
+    case nil, "list":
+        printDisplays()
+
+    case "off":
+        guard args.count >= 2, let d = findDisplay(args[1]), d.state != "off" else {
+            fputs("usage: screendim display off ID [--keep]   (IDs from `screendim display`)\n", stderr)
+            exit(2)
+        }
+        guard Outputs.canDisable(d.id) else { fputs("refusing: \(d.name) is the only display on\n", stderr); exit(1) }
+        guard Outputs.setEnabled(d.id, false) else { fputs("could not turn off \(d.name)\n", stderr); exit(1) }
+        if args.contains("--keep") || confirm("Turned off \(d.name) (\(d.connection)). Keep it off?", seconds: 15) {
+            Outputs.remember(DisabledOutput(uuid: d.uuid, id: d.id, name: d.name))
+            print("Kept off. It stays off after wake, reconnect and login while the screendim agent runs.")
+            print("Turn it back on with: screendim display on \(d.id)")
+        } else {
+            Outputs.setEnabled(d.id, true)
+            print("Reverted: \(d.name) is on again.")
+        }
+
+    case "on":
+        guard args.count >= 2 else { fputs("usage: screendim display on ID|all\n", stderr); exit(2) }
+        let targets: [DisabledOutput]
+        if args[1] == "all" {
+            targets = Outputs.remembered()
+        } else if let r = Outputs.remembered().first(where: { String($0.id) == args[1] || $0.uuid.caseInsensitiveCompare(args[1]) == .orderedSame }) {
+            targets = [r]
+        } else if let id = UInt32(args[1]) {
+            targets = [DisabledOutput(uuid: "", id: id, name: "display \(id)")]
+        } else {
+            fputs("unknown display \(args[1])\n", stderr); exit(2)
+        }
+        for t in targets {
+            Outputs.forget(uuid: t.uuid)   // first, so the agent doesn't turn it off again
+            print(Outputs.setEnabled(t.id, true) ? "Turned on \(t.name)." : "Could not turn on \(t.name).")
+        }
+
+    default:
+        fputs("usage: screendim display [off ID [--keep] | on ID|all]\n", stderr)
+        exit(2)
+    }
 }
 
 func hotkeyArg(_ args: [String]) -> Hotkey {
@@ -67,6 +144,8 @@ case "install":
 
 case "uninstall":
     Installer.uninstall()
+    for d in Outputs.remembered() { Outputs.setEnabled(d.id, true) }
+    Outputs.saveRemembered([])
     print("Uninstalled the login item.")
 
 case "dim":
@@ -81,6 +160,9 @@ case "restore":
     if let s = Dimmer.loadState() {
         if Dimmer.isAlive(s.pid) { kill(s.pid, SIGUSR1) } else { Dimmer.restore(s); Dimmer.flushDDC() }
     }
+
+case "display", "displays":
+    displayCommand(Array(args.dropFirst()))
 
 case "status":
     for saved in Displays.snapshot() {
@@ -103,6 +185,7 @@ case "agent":
         fputs("could not register hotkey \(hk.text) (already in use?)\n", stderr)
         exit(1)
     }
+    OutputKeeper.start()
     withExtendedLifetime(signals) { app.run() }
 
 case "version", "--version", "-v":

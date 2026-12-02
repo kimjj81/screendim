@@ -4,6 +4,8 @@
 
 단축키 하나로 연결된 모든 모니터 밝기를 0으로 내립니다. 아무 키나 누르거나, 클릭하거나, 화면 잠금을 해제(Touch ID 또는 암호)하면 이전 밝기로 돌아옵니다.
 
+디스플레이의 영상 출력을 케이블을 뽑은 것처럼 완전히 끄고, 계속 꺼진 상태로 유지할 수도 있습니다.
+
 앱 창도, Dock 아이콘도, 메뉴 막대 항목도 없습니다. CLI 하나와 사용자별 LaunchAgent만 있습니다.
 
 - 내장 디스플레이와 macOS가 기본 지원하는 디스플레이(MacBook, Apple 디스플레이, 일부 Dell Thunderbolt 모니터 등)는 DisplayServices로 조절합니다.
@@ -62,9 +64,35 @@ screendim uninstall                로그인 항목 제거 (~/.local/bin 복사�
 screendim dim                      지금 어둡게; 키·클릭·잠금 해제가 있을 때까지 대기
 screendim restore                  저장된 밝기로 복원
 screendim status                   디스플레이별 현재 밝기
+screendim display                  디스플레이 목록: ID, 이름, 연결 방식, 상태
+screendim display off ID [--keep]  디스플레이 출력 끄기
+screendim display on ID|all        다시 켜기
 ```
 
 `KEYS`는 수정 키(`ctrl`, `opt`, `cmd`, `shift`)와 키 하나를 `+`로 이은 것입니다. 키는 영문자, 숫자, `f1`–`f19`, `space`, `escape` 등을 쓸 수 있습니다. 예: `cmd+shift+f12`, `ctrl+opt+d`. 단축키를 바꾸려면 `screendim install --hotkey ...`를 다시 실행하세요.
+
+## 디스플레이 출력 끄기
+
+연결된 디스플레이의 영상 출력을 케이블을 뽑지 않고도 뽑은 것처럼 끕니다. 예를 들어 모니터 하나를 썬더볼트(USB 허브·충전용)와 HDMI(화면용)로 함께 연결해 미러링하는 경우, 썬더볼트 쪽 출력을 끄면 Mac의 출력 하나가 비고 HDMI 쪽이 일반 디스플레이가 됩니다.
+
+```
+$ screendim display
+ID    NAME          CONNECTION          STATE
+3     DELL U4025QW  DisplayPort/USB-C   on, main
+1     Built-in      internal            on
+2     16            DisplayPort/USB-C   on
+5     DELL U4025QW  HDMI                mirroring 3
+
+$ screendim display off 3
+Turned off DELL U4025QW (DisplayPort/USB-C). Keep it off? [y/N] (reverting in 15s) y
+Kept off. It stays off after wake, reconnect and login while the screendim agent runs.
+```
+
+- 해상도를 바꿀 때처럼 유지할지 묻고, 15초 안에 `y`를 입력하지 않으면 다시 켭니다. 화면이 안 보이게 되면 그냥 기다리면 됩니다. `--keep`을 붙이면 묻지 않습니다(스크립트용).
+- 유지한 디스플레이는 `~/.screendim-disabled-displays.json`에 기억됩니다. 백그라운드 에이전트가 로그인할 때와 잠자기 해제·재연결 뒤에 다시 끄므로, `screendim install`을 한 번 실행해 두세요.
+- 켜져 있는 마지막 디스플레이는 끄지 않습니다.
+- `screendim display on 3`(또는 `on all`)으로 다시 켜면 기억에서도 지웁니다. `screendim uninstall`은 기억된 디스플레이를 모두 다시 켭니다.
+- 썬더볼트 연결도 "DisplayPort/USB-C"로 표시됩니다. macOS가 둘을 구분해 주지 않습니다.
 
 ## 제거
 
@@ -110,7 +138,7 @@ sudo xcode-select --install
 ## 참고
 
 - 사용자 Mac에서 소스로 빌드하므로 코드 서명이나 노터라이즈가 필요 없습니다(링커가 임시 서명을 하고, 격리 표시가 붙지 않습니다).
-- 비공개 프레임워크 DisplayServices와 IOAVService를 사용합니다. 향후 macOS 업데이트에서 바뀔 수 있습니다.
+- 비공개 프레임워크 DisplayServices와 IOAVService, 비공개 함수 `CGSConfigureDisplayEnabled`를 사용합니다. 향후 macOS 업데이트에서 바뀔 수 있습니다.
 
 ## 라이선스
 
