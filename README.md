@@ -8,7 +8,7 @@ It can also turn a display's video output off entirely, as if unplugged, and kee
 
 No app window, no Dock icon, no menu bar item: just a CLI and a per-user LaunchAgent.
 
-- Built-in and natively supported displays (e.g. MacBook, Apple displays, some Dell Thunderbolt monitors) use DisplayServices.
+- Built-in and natively supported displays (e.g. MacBook, Apple displays, some Dell monitors) use DisplayServices.
 - Other external displays are blacked out in software (gamma), and also dimmed over DDC/CI (IOAVService) when they support it. No m1ddc or other helpers needed.
 - Global hotkey via Carbon `RegisterEventHotKey`. No Karabiner and no Accessibility permission.
 
@@ -90,8 +90,11 @@ Kept off. It stays off after wake, reconnect and login while the screendim agent
 
 - Like a resolution change, it asks to keep the change and turns the display back on after 15 seconds without a `y`. If you lose the picture, just wait. `--keep` skips the question (for scripts).
 - Kept displays are remembered in `~/.screendim-disabled-displays.json`. The agent turns them off again at login and after wake or reconnect, so run `screendim install` once.
-- It never turns off the last display that's on.
-- `screendim display on 3` (or `on all`) turns it back on and forgets it. `screendim uninstall` turns every remembered display back on.
+- It never turns off the last display that's on. The built-in display counts, so with the lid open a remembered display is turned off even if its other connection is unplugged.
+- `screendim display on 3` (or `on all`) turns it back on and forgets it. Mirroring comes back as it was. `screendim uninstall` turns every remembered display back on.
+- Display IDs can change after a reconnect or restart. Displays are remembered by UUID, so that's fine, but check `screendim display` for the current ID before typing one.
+- A display whose output is off is left out of dimming; there's nothing to dim.
+- Turning off the main display makes another display the main one. Windows normally stay where they are, since the mirrored display takes the same place.
 - The connection type shows "DisplayPort/USB-C" for Thunderbolt too; macOS doesn't tell them apart.
 
 ## Uninstall
@@ -112,6 +115,7 @@ brew untap kimjj81/screendim
 - Merely touching the Touch ID sensor can't be detected: macOS doesn't expose it to apps.
 - The login item lives at `~/Library/LaunchAgents/io.github.kimjj81.screendim.plist`. macOS may show a one-time "Background item added" notification; the item appears under System Settings → General → Login Items & Extensions.
 - The agent runs as a UI element process: it never shows in the Dock, the menu bar, or ⌘-Tab.
+- `display off` uses `CGSConfigureDisplayEnabled` for the current session only. Nothing is written to macOS display settings, so if screendim isn't running, a restart brings every display back. The agent listens for display changes and, about 2 seconds after they settle, turns remembered displays off again.
 
 ## Troubleshooting
 
@@ -134,6 +138,12 @@ Run `screendim status`. `gamma` means the display doesn't answer DDC (common beh
 
 **Screens stayed dark**
 Run `screendim restore`.
+
+**No picture after `display off`**
+Wait 15 seconds without typing: it turns the display back on. If you already kept it off, run `screendim display on all` from a display that still works, or over SSH.
+
+**A display I turned off came back on**
+The agent re-applies it, so check it's running: `screendim` shows `agent running`. If not, run `screendim install`. It also won't turn a display off when it's the only one on.
 
 ## Notes
 

@@ -8,7 +8,7 @@
 
 앱 창도, Dock 아이콘도, 메뉴 막대 항목도 없습니다. CLI 하나와 사용자별 LaunchAgent만 있습니다.
 
-- 내장 디스플레이와 macOS가 기본 지원하는 디스플레이(MacBook, Apple 디스플레이, 일부 Dell Thunderbolt 모니터 등)는 DisplayServices로 조절합니다.
+- 내장 디스플레이와 macOS가 기본 지원하는 디스플레이(MacBook, Apple 디스플레이, 일부 Dell 모니터 등)는 DisplayServices로 조절합니다.
 - 그 밖의 외장 모니터는 소프트웨어(감마)로 화면을 검게 만들고, DDC/CI를 지원하면 IOAVService로 밝기도 함께 낮춥니다. m1ddc 같은 별도 도구가 필요 없습니다.
 - 전역 단축키는 Carbon `RegisterEventHotKey`를 씁니다. Karabiner도, 손쉬운 사용 권한도 필요 없습니다.
 
@@ -90,8 +90,11 @@ Kept off. It stays off after wake, reconnect and login while the screendim agent
 
 - 해상도를 바꿀 때처럼 유지할지 묻고, 15초 안에 `y`를 입력하지 않으면 다시 켭니다. 화면이 안 보이게 되면 그냥 기다리면 됩니다. `--keep`을 붙이면 묻지 않습니다(스크립트용).
 - 유지한 디스플레이는 `~/.screendim-disabled-displays.json`에 기억됩니다. 백그라운드 에이전트가 로그인할 때와 잠자기 해제·재연결 뒤에 다시 끄므로, `screendim install`을 한 번 실행해 두세요.
-- 켜져 있는 마지막 디스플레이는 끄지 않습니다.
-- `screendim display on 3`(또는 `on all`)으로 다시 켜면 기억에서도 지웁니다. `screendim uninstall`은 기억된 디스플레이를 모두 다시 켭니다.
+- 켜져 있는 마지막 디스플레이는 끄지 않습니다. 내장 디스플레이도 포함되므로, 덮개를 연 상태라면 다른 연결이 빠져 있어도 기억된 디스플레이를 끕니다.
+- `screendim display on 3`(또는 `on all`)으로 다시 켜면 기억에서도 지웁니다. 미러링도 이전 상태로 돌아옵니다. `screendim uninstall`은 기억된 디스플레이를 모두 다시 켭니다.
+- 디스플레이 ID는 재연결이나 재시동 뒤에 바뀔 수 있습니다. 기억은 UUID로 하므로 문제없지만, ID를 입력하기 전에 `screendim display`로 현재 ID를 확인하세요.
+- 출력이 꺼진 디스플레이는 어둡게 하기 대상에서 빠집니다.
+- 메인 디스플레이를 끄면 다른 디스플레이가 메인이 됩니다. 미러링하던 디스플레이가 같은 자리를 이어받으므로 창은 보통 그대로 있습니다.
 - 썬더볼트 연결도 "DisplayPort/USB-C"로 표시됩니다. macOS가 둘을 구분해 주지 않습니다.
 
 ## 제거
@@ -112,6 +115,7 @@ brew untap kimjj81/screendim
 - Touch ID 센서에 손가락만 대는 동작은 macOS가 앱에 알려주지 않아 감지할 수 없습니다.
 - 로그인 항목은 `~/Library/LaunchAgents/io.github.kimjj81.screendim.plist`에 있습니다. 처음에 "백그라운드 항목이 추가됨" 알림이 한 번 뜰 수 있고, 시스템 설정 → 일반 → 로그인 항목 및 확장 프로그램에서 확인할 수 있습니다.
 - 에이전트는 UI 요소 프로세스로 실행되어 Dock, 메뉴 막대, ⌘-Tab 어디에도 나타나지 않습니다.
+- `display off`는 `CGSConfigureDisplayEnabled`로 현재 세션에만 적용합니다. macOS 디스플레이 설정에는 아무것도 저장하지 않으므로, screendim이 실행 중이 아니면 재시동할 때 모든 디스플레이가 다시 켜집니다. 에이전트는 디스플레이 변경을 감지하고, 변경이 끝나고 2초쯤 뒤에 기억된 디스플레이를 다시 끕니다.
 
 ## 문제 해결
 
@@ -134,6 +138,12 @@ sudo xcode-select --install
 
 **화면이 어두운 채로 남음**
 `screendim restore`를 실행하세요.
+
+**`display off` 후 화면이 나오지 않음**
+아무것도 입력하지 말고 15초 기다리면 다시 켜집니다. 이미 유지하기로 했다면 아직 보이는 다른 화면이나 SSH에서 `screendim display on all`을 실행하세요.
+
+**꺼 둔 디스플레이가 다시 켜짐**
+에이전트가 다시 꺼 주므로 실행 중인지 확인하세요. `screendim`을 실행하면 `agent running`으로 나와야 합니다. 아니면 `screendim install`을 실행하세요. 켜져 있는 디스플레이가 그것 하나뿐일 때도 끄지 않습니다.
 
 ## 참고
 
